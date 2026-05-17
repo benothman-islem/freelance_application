@@ -1,0 +1,285 @@
+// This is your Prisma schema file,
+// learn more about it in the docs: https://pris.ly/d/prisma-schema
+
+generator client {
+  provider = "prisma-client-js"
+  output = "../src/generated/prisma"
+}
+
+datasource db {
+  provider = "sqlite"
+}
+
+enum UserRole {
+  CLIENT
+  FREELANCER
+  ENTERPRISE
+}
+
+enum ProjectStatus {
+  DRAFT
+  OPEN
+  IN_PROGRESS
+  COMPLETED
+  CANCELLED
+}
+
+enum ContractStatus {
+  PENDING
+  ACTIVE
+  COMPLETED
+  TERMINATED
+}
+
+enum PaymentStatus {
+  PENDING
+  ESCROW
+  RELEASED
+  REFUNDED
+}
+
+model User {
+  id            String    @id @default(cuid())
+  name          String?
+  email         String?   @unique
+  emailVerified DateTime?
+  image         String?
+  password      String?
+  role          UserRole
+  avatar        String?
+  bio           String?
+  location      String?
+  website       String?
+  phone         String?
+
+  // Client specific fields
+  company     String?  // For enterprise clients
+
+  // Freelancer specific fields
+  title       String?  // Job title
+  skills      String?  // JSON string of skills array
+  experience  String?  // Years of experience
+  hourlyRate  Float?
+  portfolio   String?  // JSON string of portfolio items
+
+  // Enterprise specific fields
+  companySize String?
+  industry    String?
+
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  // NextAuth relations
+  accounts      Account[]
+  sessions      Session[]
+
+  // Relations
+  projects          Project[]
+  clientContracts   Contract[] @relation("ContractClient")
+  freelancerContracts Contract[] @relation("ContractFreelancer")
+  proposals         Proposal[]
+  givenReviews      Review[]   @relation("ReviewReviewer")
+  receivedReviews   Review[]   @relation("ReviewReviewee")
+  sentMessages      Message[]  @relation("MessageSender")
+  receivedMessages  Message[]  @relation("MessageReceiver")
+  notifications     Notification[]
+
+  @@map("users")
+}
+
+model Account {
+  id                 String  @id @default(cuid())
+  userId             String  @unique
+  type               String
+  provider           String
+  providerAccountId  String
+  refresh_token      String?
+  access_token       String?
+  expires_at         Int?
+  token_type         String?
+  scope              String?
+  id_token           String?
+  session_state      String?
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([provider, providerAccountId])
+  @@map("accounts")
+}
+
+model Session {
+  id           String   @id @default(cuid())
+  sessionToken String   @unique
+  userId       String
+  expires      DateTime
+  user         User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@map("sessions")
+}
+
+model VerificationToken {
+  identifier String
+  token      String   @unique
+  expires    DateTime
+
+  @@unique([identifier, token])
+  @@map("verificationtokens")
+}
+
+model Project {
+  id          String        @id @default(cuid())
+  title       String
+  description String
+  budget      Float
+  budgetType  String        // "fixed" or "hourly"
+  duration    String?       // Project duration
+  skills      String?       // JSON string of required skills
+  status      ProjectStatus @default(DRAFT)
+  category    String
+
+  clientId    String
+  client      User          @relation(fields: [clientId], references: [id], onDelete: Cascade)
+
+  createdAt   DateTime      @default(now())
+  updatedAt   DateTime      @updatedAt
+
+  // Relations
+  proposals   Proposal[]
+  contracts   Contract[]
+
+  @@map("projects")
+}
+
+model Proposal {
+  id          String   @id @default(cuid())
+  coverLetter String
+  proposedRate Float
+  estimatedHours Int?
+  proposedDeadline DateTime?
+
+  freelancerId String
+  freelancer   User     @relation(fields: [freelancerId], references: [id], onDelete: Cascade)
+
+  projectId    String
+  project      Project  @relation(fields: [projectId], references: [id], onDelete: Cascade)
+
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
+
+  @@unique([freelancerId, projectId])
+  @@map("proposals")
+}
+
+model Contract {
+  id          String         @id @default(cuid())
+  terms       String
+  startDate   DateTime
+  endDate     DateTime?
+  rate        Float
+  status      ContractStatus @default(PENDING)
+
+  clientId    String
+  client      User           @relation("ContractClient", fields: [clientId], references: [id], onDelete: Cascade)
+
+  freelancerId String
+  freelancer   User           @relation("ContractFreelancer", fields: [freelancerId], references: [id], onDelete: Cascade)
+
+  projectId   String
+  project     Project        @relation(fields: [projectId], references: [id], onDelete: Cascade)
+
+  createdAt   DateTime       @default(now())
+  updatedAt   DateTime       @updatedAt
+
+  // Relations
+  payments    Payment[]
+  milestones  Milestone[]
+  reviews     Review[]
+
+  @@map("contracts")
+}
+
+model Payment {
+  id          String        @id @default(cuid())
+  amount      Float
+  status      PaymentStatus @default(PENDING)
+  stripePaymentId String?
+
+  contractId  String
+  contract    Contract      @relation(fields: [contractId], references: [id], onDelete: Cascade)
+
+  payerId     String        // Client ID
+  payeeId     String        // Freelancer ID
+
+  createdAt   DateTime      @default(now())
+  updatedAt   DateTime      @updatedAt
+
+  @@map("payments")
+}
+
+model Milestone {
+  id          String   @id @default(cuid())
+  title       String
+  description String
+  amount      Float
+  dueDate     DateTime
+  completed   Boolean  @default(false)
+
+  contractId  String
+  contract    Contract @relation(fields: [contractId], references: [id], onDelete: Cascade)
+
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  @@map("milestones")
+}
+
+model Review {
+  id          String   @id @default(cuid())
+  rating      Int      // 1-5 stars
+  comment     String
+  reviewType  String   // "client_to_freelancer" or "freelancer_to_client"
+
+  reviewerId  String
+  reviewer    User     @relation("ReviewReviewer", fields: [reviewerId], references: [id], onDelete: Cascade)
+
+  revieweeId  String
+  reviewee    User     @relation("ReviewReviewee", fields: [revieweeId], references: [id], onDelete: Cascade)
+
+  contractId  String
+  contract    Contract @relation(fields: [contractId], references: [id], onDelete: Cascade)
+
+  createdAt   DateTime @default(now())
+
+  @@map("reviews")
+}
+
+model Message {
+  id          String   @id @default(cuid())
+  content     String
+  read        Boolean  @default(false)
+
+  senderId    String
+  sender      User     @relation("MessageSender", fields: [senderId], references: [id], onDelete: Cascade)
+
+  receiverId  String
+  receiver    User     @relation("MessageReceiver", fields: [receiverId], references: [id], onDelete: Cascade)
+
+  createdAt   DateTime @default(now())
+
+  @@map("messages")
+}
+
+model Notification {
+  id          String   @id @default(cuid())
+  title       String
+  message     String
+  type        String   // "project", "contract", "payment", "message"
+  read        Boolean  @default(false)
+
+  userId      String
+  user        User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  createdAt   DateTime @default(now())
+
+  @@map("notifications")
+}
